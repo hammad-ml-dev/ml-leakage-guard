@@ -101,10 +101,23 @@ Datasets and trained models will be published on Hugging Face as they're ready.
 ## Layout
 
 ```
-tasks/      leaky / clean code pairs used for evaluation
-src/        the package itself (added as components are built)
-models/     training code and configs
-eval/       evaluation scripts and baseline comparisons
+notebooks/        experiments and analysis
+tasks/            leaky / clean code pairs used for evaluation
+src/              the package itself (added as components are built)
+models/           training code and configs
+eval/             evaluation scripts and baseline comparisons
+requirements.txt  pinned dependencies
+```
+
+## Experiments so far
+
+**[A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb)**: selecting features before cross-validation, run on data with no signal at all. The leaky pipeline averaged 0.90 ROC-AUC across 20 random datasets (never below 0.86); the corrected pipeline averaged 0.50. The bias grows with the number of features, from 0.68 at 100 features to 0.89 at 8,000.
+
+To reproduce:
+
+```bash
+pip install -r requirements.txt
+jupyter notebook notebooks/leakage_on_pure_noise.ipynb
 ```
 
 ## References
@@ -123,4 +136,4 @@ MIT
 
 ---
 
-Built by **Hammad Durrani** · [Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/) · [LinkedIn](#)
+Built by **Hammad Durrani** · [Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/HammadDurrani) · [LinkedIn](#)
