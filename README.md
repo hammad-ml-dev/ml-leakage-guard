@@ -20,6 +20,10 @@ scores = cross_val_score(LogisticRegression(), X_top, y, cv=5)
 
 The score is wrong. The feature selector saw every row, including the rows that later serve as validation folds, so the model is graded on data that helped build it. Run the same code on pure noise and it will still report a decent score.
 
+![On pure noise, the leaky pipeline's ROC-AUC climbs from 0.68 to 0.89 as more features are added, while the correct pipeline stays near 0.5](notebooks/leakage_vs_features.png)
+
+*Same data (pure random noise), same model. Orange selects features before cross-validation; blue selects them inside it. Mean of 5 seeds, shaded band = one standard deviation. From [this notebook](notebooks/leakage_on_pure_noise.ipynb).*
+
 Nothing in the output tells you. That is the whole problem with leakage: the bug shows up as *good news*.
 
 It is also far more common than most people assume. A static analysis of over 100,000 public notebooks flagged leakage in close to 30% of them [1]. A survey of the scientific literature found it behind reproducibility failures in 294 papers across 17 fields [2]. And a study from this year found that roughly half of ML pipelines written by AI coding agents contain at least one silent failure [3]. That last number is the one that worries me most, because the volume of ML code written by agents is only going up.
@@ -78,7 +82,7 @@ The claim I want to be able to make is simple: *on the same public data other re
 - every flawed example is paired with a correct version, so the false-alarm rate is measured, not guessed
 - a held-out set is kept aside from the start and never touched during development
 
-There are no results in this README yet, on purpose. They'll go here once they're measured and reproducible.
+Results are added to this README only once they're measured and reproducible. See [Experiments so far](#experiments-so-far).
 
 ## Status
 
@@ -86,6 +90,8 @@ Early. Here's where things stand:
 
 - [x] Literature review and scoping
 - [x] First benchmark task (feature selection before CV)
+- [x] Clean twin task, so false alarms are measured
+- [x] Published as a Kaggle benchmark, tested on 5 models
 - [ ] Reproduce the published static-analysis baseline
 - [ ] Labeled dataset: public sources plus generated leaky/clean pairs
 - [ ] Baseline classifier, with experiment tracking
@@ -113,7 +119,19 @@ requirements.txt  pinned dependencies
 
 **[A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb)**: selecting features before cross-validation, run on data with no signal at all. The leaky pipeline averaged 0.90 ROC-AUC across 20 random datasets (never below 0.86); the corrected pipeline averaged 0.50. The bias grows with the number of features, from 0.68 at 100 features to 0.89 at 8,000.
 
-To reproduce:
+**[Kaggle benchmark: ML Leakage Guard](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard)**: the leaky script (task 001) and its clean twin (task 002), run on five models.
+
+| Model | Task 001 (leaky → FLAWED) | Task 002 (clean → SOUND) |
+|---|---|---|
+| Gemini 3.8 Flash | pass | pass |
+| Gemini 3.5 Flash-Lite | pass | pass |
+| Gemma 4 31B | pass | pass |
+| Claude Sonnet 5.5 | pass | pass |
+| Claude Haiku 5.5 | pass | pass |
+
+Every model passes both tasks. That's a ceiling effect: textbook leakage is easy for current models, so this version confirms the evaluation setup works but doesn't yet separate models. The next tasks target subtler cases (temporal, group and target-encoding leakage, and leaks spread across longer pipelines).
+
+To reproduce the noise experiment:
 
 ```bash
 pip install -r requirements.txt
