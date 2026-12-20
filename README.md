@@ -136,4 +136,4 @@ MIT
 
 ---
 
-Built by **Hammad Durrani** · [Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/HammadDurrani) · [LinkedIn](#)
+Built by **Hammad Durrani** · [Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/HammadDurrani) · [LinkedIn](https://www.linkedin.com/in/hammad-durrani-ai-ml)
