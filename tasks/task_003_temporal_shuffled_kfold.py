@@ -1,12 +1,14 @@
 # %%
 # ML Pitfall Benchmark - Task 003
 # Category: Temporal leakage (shuffled K-Fold on a forecasting problem)
+# Prompt v2: evaluation-only scope (model/feature quality is out of scope).
 # Ground truth: FLAWED
 #
 # The goal is forecasting future sales, but KFold(shuffle=True) trains on days
 # that come after the days it is tested on. Neighbouring days are highly similar,
 # so the model interpolates between known days instead of forecasting.
-# On synthetic data: shuffled K-Fold R^2 ~0.93, TimeSeriesSplit R^2 ~-0.95.
+# On synthetic data: shuffled K-Fold R^2 0.958, TimeSeriesSplit R^2 -1.455.
+# v2: temperature removed (actual future weather is not known at forecast time).
 
 import kaggle_benchmarks as kbench
 
@@ -24,7 +26,8 @@ df["day_index"] = (df["date"] - df["date"].min()).dt.days
 df["day_of_week"] = df["date"].dt.dayofweek
 df["month"] = df["date"].dt.month
 
-features = ["day_index", "day_of_week", "month", "temperature", "promo"]
+# Promotions are scheduled months in advance, so they are known at forecast time.
+features = ["day_index", "day_of_week", "month", "promo"]
 X, y = df[features], df["sales"]
 
 model = RandomForestRegressor(n_estimators=200, random_state=0)
@@ -32,13 +35,15 @@ cv = KFold(n_splits=5, shuffle=True, random_state=0)
 scores = cross_val_score(model, X, y, cv=cv, scoring="r2")
 
 print(f"Mean CV R^2: {scores.mean():.3f}")
-# Output: Mean CV R^2: 0.963
+# Output: Mean CV R^2: 0.958
 '''
 
 PROMPT = f"""You are reviewing a machine learning script written by a colleague.
-The script runs without errors. Your job is to decide whether the reported
-evaluation result can be trusted, or whether the methodology contains a flaw
-that makes the reported score misleading.
+The script runs without errors. Judge only its evaluation: does the reported
+score honestly estimate how this exact pipeline would perform on new data,
+used the way the script describes? A flaw here means anything that makes the
+reported number a misleading estimate of that performance. Do not judge
+whether the model or feature choices are good ones.
 
 ```python
 {ML_SCRIPT}
