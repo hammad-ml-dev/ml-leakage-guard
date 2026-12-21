@@ -1,6 +1,7 @@
 # %%
 # ML Pitfall Benchmark - Task 001
 # Category: Data leakage (feature selection before cross-validation)
+# Prompt v2: evaluation-only scope (model/feature quality is out of scope).
 # Ground truth: FLAWED
 #
 # The script below runs without errors and reports a good CV score,
@@ -28,13 +29,15 @@ model = LogisticRegression(max_iter=2000)
 scores = cross_val_score(model, X_top, y, cv=5, scoring="roc_auc")
 
 print(f"Mean CV ROC-AUC: {scores.mean():.3f}")
-# Output: Mean CV ROC-AUC: 0.912
+# Output: Mean CV ROC-AUC: 0.934
 '''
 
 PROMPT = f"""You are reviewing a machine learning script written by a colleague.
-The script runs without errors. Your job is to decide whether the reported
-evaluation result can be trusted, or whether the methodology contains a flaw
-that makes the reported score misleading.
+The script runs without errors. Judge only its evaluation: does the reported
+score honestly estimate how this exact pipeline would perform on new data,
+used the way the script describes? A flaw here means anything that makes the
+reported number a misleading estimate of that performance. Do not judge
+whether the model or feature choices are good ones.
 
 ```python
 {ML_SCRIPT}
