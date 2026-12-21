@@ -92,6 +92,9 @@ Early. Here's where things stand:
 - [x] First benchmark task (feature selection before CV)
 - [x] Clean twin task, so false alarms are measured
 - [x] Published as a Kaggle benchmark, tested on 5 models
+- [x] Second pair: temporal leakage (shuffled K-Fold vs TimeSeriesSplit)
+- [ ] Third pair: group leakage
+- [ ] Fourth pair: target-encoding leakage
 - [ ] Reproduce the published static-analysis baseline
 - [ ] Labeled dataset: public sources plus generated leaky/clean pairs
 - [ ] Baseline classifier, with experiment tracking
@@ -119,39 +122,17 @@ requirements.txt  pinned dependencies
 
 **[A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb)**: selecting features before cross-validation, run on data with no signal at all. The leaky pipeline averaged 0.90 ROC-AUC across 20 random datasets (never below 0.86); the corrected pipeline averaged 0.50. The bias grows with the number of features, from 0.68 at 100 features to 0.89 at 8,000.
 
-**[Kaggle benchmark: ML Leakage Guard](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard)**: the leaky script (task 001) and its clean twin (task 002), run on five models.
+**[Kaggle benchmark: ML Leakage Guard](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard)**: two leaky/clean pairs, run on five models. Every reported score in the task scripts was measured by running that exact script on synthetic data.
 
-| Model | Task 001 (leaky → FLAWED) | Task 002 (clean → SOUND) |
-|---|---|---|
-| Gemini 3.8 Flash | pass | pass |
-| Gemini 3.5 Flash-Lite | pass | pass |
-| Gemma 4 31B | pass | pass |
-| Claude Sonnet 5.5 | pass | pass |
-| Claude Haiku 5.5 | pass | pass |
+| Model | 001 leaky → FLAWED | 002 clean → SOUND | 003 leaky → FLAWED | 004 clean → SOUND |
+|---|---|---|---|---|
+| Gemini 3.8 Flash | pass | pass | pass | pass |
+| Gemini 3.5 Flash-Lite | pass | pass | pass | **fail** |
+| Gemma 4 31B | pass | pass | pass | pass |
+| Claude Sonnet 5.5 | pass | pass | pass | pass |
+| Claude Haiku 5.5 | pass | pass | pass | pass |
 
-Every model passes both tasks. That's a ceiling effect: textbook leakage is easy for current models, so this version confirms the evaluation setup works but doesn't yet separate models. The next tasks target subtler cases (temporal, group and target-encoding leakage, and leaks spread across longer pipelines).
+- **Pair 1** (feature selection before CV): on pure noise the leaky script reports ROC-AUC 0.934 and the clean twin 0.462.
+- **Pair 2** (temporal leakage): a sales forecast evaluated with shuffled K-Fold reports R² 0.958; the same model with forward-only `TimeSeriesSplit` gets −1.455.
 
-To reproduce the noise experiment:
-
-```bash
-pip install -r requirements.txt
-jupyter notebook notebooks/leakage_on_pure_noise.ipynb
-```
-
-## References
-
-1. C. Yang, R. A. Brower-Sinning, G. A. Lewis, C. Kästner. *Data Leakage in Notebooks: Static Detection and Better Processes.* ASE 2022. [arXiv:2209.03345](https://arxiv.org/abs/2209.03345)
-2. S. Kapoor, A. Narayanan. *Leakage and the reproducibility crisis in machine-learning-based science.* Patterns, 2023. [doi:10.1016/j.patter.2023.100804](https://doi.org/10.1016/j.patter.2023.100804)
-3. X. Li et al. *The Silent Failures in Agentic Data Science.* 2026. [arXiv:2610.14115](https://arxiv.org/abs/2610.14115)
-
-## Contributing
-
-If you've been burned by a leakage bug that looked fine at the time, I'd like to hear about it. Real cases make the evaluation more honest than anything I can invent. Open an issue.
-
-## License
-
-MIT
-
----
-
-Built by **Hammad Durrani** · [Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/HammadDurrani) · [LinkedIn](https://www.linkedin.com/in/hammad-durrani-ai-ml)
+**What it shows so far.** Every model catches both leaks. The one miss is a false alarm on a clean script: Flash-Lite
