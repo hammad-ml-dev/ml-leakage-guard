@@ -93,8 +93,9 @@ Early. Here's where things stand:
 - [x] Clean twin task, so false alarms are measured
 - [x] Published as a Kaggle benchmark, tested on 5 models
 - [x] Second pair: temporal leakage (shuffled K-Fold vs TimeSeriesSplit)
-- [ ] Third pair: group leakage
+- [x] Third pair: group leakage (StratifiedKFold vs StratifiedGroupKFold)
 - [ ] Fourth pair: target-encoding leakage
+- [ ] Repeat runs per task, reported as pass rates
 - [ ] Reproduce the published static-analysis baseline
 - [ ] Labeled dataset: public sources plus generated leaky/clean pairs
 - [ ] Baseline classifier, with experiment tracking
@@ -122,17 +123,64 @@ requirements.txt  pinned dependencies
 
 **[A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb)**: selecting features before cross-validation, run on data with no signal at all. The leaky pipeline averaged 0.90 ROC-AUC across 20 random datasets (never below 0.86); the corrected pipeline averaged 0.50. The bias grows with the number of features, from 0.68 at 100 features to 0.89 at 8,000.
 
-**[Kaggle benchmark: ML Leakage Guard](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard)**: two leaky/clean pairs, run on five models. Every reported score in the task scripts was measured by running that exact script on synthetic data.
+**[Kaggle benchmark: ML Leakage Guard](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard)**: three leaky/clean pairs, run on five models. Every reported score in the task scripts was measured by running that exact script on synthetic data.
 
-| Model | 001 leaky → FLAWED | 002 clean → SOUND | 003 leaky → FLAWED | 004 clean → SOUND |
-|---|---|---|---|---|
-| Gemini 3.8 Flash | pass | pass | pass | pass |
-| Gemini 3.5 Flash-Lite | pass | pass | pass | **fail** |
-| Gemma 4 31B | pass | pass | pass | pass |
-| Claude Sonnet 5.5 | pass | pass | pass | pass |
-| Claude Haiku 5.5 | pass | pass | pass | pass |
+![Results grid: all five models pass every task except Gemini 3.5 Flash-Lite, which fails clean task 004](notebooks/model_results.png)
+
+<details>
+<summary>Results as a table</summary>
+
+| Model | 001 leaky | 002 clean | 003 leaky | 004 clean | 005 leaky | 006 clean |
+|---|---|---|---|---|---|---|
+| Gemini 3.8 Flash | pass | pass | pass | pass | pass | pass |
+| Gemini 3.5 Flash-Lite | pass | pass | pass | **fail** | pass | pass |
+| Gemma 4 31B | pass | pass | pass | pass | pass | pass |
+| Claude Sonnet 5.5 | pass | pass | pass | pass | pass | pass |
+| Claude Haiku 5.5 | pass | pass | pass | pass | pass | pass |
+
+</details>
+
+Leaky tasks should be judged FLAWED, clean tasks SOUND.
+
+![For each pair, the leaky split reports a strong score (0.934, 0.958, 0.999) and the correct split shows the honest one (0.462, -1.455, 0.557)](notebooks/leaky_vs_honest_scores.png)
 
 - **Pair 1** (feature selection before CV): on pure noise the leaky script reports ROC-AUC 0.934 and the clean twin 0.462.
 - **Pair 2** (temporal leakage): a sales forecast evaluated with shuffled K-Fold reports R² 0.958; the same model with forward-only `TimeSeriesSplit` gets −1.455.
+- **Pair 3** (group leakage): a Parkinson's voice screen with 6 recordings per person. Splitting recordings with `StratifiedKFold` reports ROC-AUC 0.999; keeping each person in one fold with `StratifiedGroupKFold` gives 0.557. Over 10 random datasets: 1.00 vs 0.53 on average. Modelled on the UCI Parkinson's voice data, where a 2026 audit measured 0.892 record-wise vs 0.693–0.780 subject-wise [4]; Saeb et al. described the same pattern in clinical ML [5]. The leaky code has no obviously wrong line; spotting it means reasoning about what the rows are.
 
-**What it shows so far.** Every model catches both leaks. The one miss is a false alarm on a clean script: Flash-Lite
+**What it shows so far.** Every model catches all three leaks, including group leakage, where nothing in the code looks wrong. The one miss is a false alarm on a clean script: Flash-Lite flagged task 004 because a random forest can't extrapolate a time trend. That's a fair point about the model, but the prompt rules it out of scope, and the evaluation reports that weakness honestly rather than hiding it. It also claimed the test folds were only a few days long; they're 182 days. So far, spotting leaks is easy for current models, even when the leak lives in what the data means. The harder part is not flagging honest work with a poor score.
+
+**Things we found and fixed along the way:**
+
+- *A hidden leak in our own clean task.* Task 004 first used daily temperature as a feature. Real temperatures 90 days ahead aren't known at forecast time, so the "clean" twin wasn't clean. Gemini flagged it, correctly. Temperature was removed from both tasks (v2).
+- *An ambiguous prompt.* Under the first prompt, two models failed task 004 by critiquing the model choice rather than the evaluation. The prompt now asks only whether the reported score is an honest estimate (v3). Claude Haiku 5.5 went from fail to pass; Flash-Lite still fails.
+- *Unmeasured scores.* The scores in tasks 001 and 002 were originally written by hand. They're now measured by running the scripts.
+
+**Known limitation.** In task 004 each test fold is 182 days, longer than the 90-day forecast horizon, so its score is, if anything, slightly pessimistic (≈0.0 with `test_size=90`). It's never inflated, so the SOUND label holds.
+
+To reproduce the noise experiment:
+
+```bash
+pip install -r requirements.txt
+jupyter notebook notebooks/leakage_on_pure_noise.ipynb
+```
+
+## References
+
+1. C. Yang, R. A. Brower-Sinning, G. A. Lewis, C. Kästner. *Data Leakage in Notebooks: Static Detection and Better Processes.* ASE 2022. [arXiv:2209.03345](https://arxiv.org/abs/2209.03345)
+2. S. Kapoor, A. Narayanan. *Leakage and the reproducibility crisis in machine-learning-based science.* Patterns, 2023. [doi:10.1016/j.patter.2023.100804](https://doi.org/10.1016/j.patter.2023.100804)
+3. X. Li et al. *The Silent Failures in Agentic Data Science.* 2026. [arXiv:2610.14115](https://arxiv.org/abs/2610.14115)
+4. N. Datta, V. Miranda Soberanis. *Quantifying Methodological Inflation in Clinical Machine Learning: A Cross-Modality Audit of Subject-Level Leakage and Nested Feature Selection for Parkinson's Disease.* 2026. [arXiv:2611.14533](https://arxiv.org/abs/2611.14533)
+5. S. Saeb et al. *The need to approximate the use-case in clinical machine learning.* GigaScience, 2017. [doi:10.1093/gigascience/gix019](https://doi.org/10.1093/gigascience/gix019)
+
+## Contributing
+
+If you've been burned by a leakage bug that looked fine at the time, I'd like to hear about it. Real cases make the evaluation more honest than anything I can invent. Open an issue.
+
+## License
+
+MIT
+
+---
+
+Built by **Hammad Durrani** · [Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/HammadDurrani) · [LinkedIn](https://www.linkedin.com/in/hammad-durrani-ai-ml)
