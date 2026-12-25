@@ -24,6 +24,7 @@ Data leakage is when information from the evaluation data reaches a model during
 
 - **Every model caught every leak.** That held even for group leakage, where no line of code looks wrong.
 - **All failures were false alarms on correct code,** and both came from the same model (Gemini 3.5 Flash-Lite).
+- **The published static analyzer caught none of the four leaks.** Every one happens inside cross-validation or depends on what the data means, so it falls outside what rule-based detection sees.
 - **The leaks are large.** The same model and data score 0.900–0.999 with a leaky split, and 0.462–0.582 when split correctly.
 
 ![Results grid: all five models pass every task except Gemini 3.5 Flash-Lite, which fails clean tasks 004 and 008](notebooks/model_results.png)
@@ -34,6 +35,7 @@ Data leakage is when information from the evaluation data reaches a model during
 | 🤗 **Dataset** | [HammadDurrani/ml-leakage-guard](https://huggingface.co/datasets/HammadDurrani/ml-leakage-guard): all tasks with labels, explanations and fixes |
 | 📓 **Notebook** | [A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb) |
 | 🧪 **Tasks** | [`tasks/`](tasks/): the 8 benchmark scripts |
+| ⚖️ **Baseline** | [Static analyzer comparison](eval/static_analyzer_comparison.md): the published tool on the same tasks |
 
 ---
 
@@ -138,6 +140,7 @@ flowchart LR
 | Claude Sonnet 5.5 | 4 / 4 | 4 / 4 | **100%** |
 | Claude Haiku 5.5 | 4 / 4 | 4 / 4 | **100%** |
 | Gemini 3.5 Flash-Lite | 4 / 4 | **2 / 4** | **75%** |
+| *Static analyzer, Yang et al. 2022 [1]* | **0 / 4** | 4 / 4 | **50%** |
 
 <details>
 <summary>Per-task results</summary>
@@ -154,13 +157,15 @@ flowchart LR
 
 **Findings**
 
-1. **Detecting these leaks is easy for current models,** including the one with no suspicious line (pair 3).
+1. **Detecting these leaks is easy for current models,** including the one with no suspicious line (pair 3). **The published static analyzer caught none of them.** It works: it flags task 001's leak when the same code uses `train_test_split`. But it models leakage relative to an explicit train/test split, so leaks inside `cross_val_score`, or ones that depend on what the data means, go unreported. [Full comparison](eval/static_analyzer_comparison.md).
 2. **The hard part is trusting correct code.** Every failure was a false alarm, which is the error that makes developers ignore a review tool.
 3. **The two false alarms share a cause: reasoning that doesn't follow the facts.**
    - On **004**, Flash-Lite flagged an honest forecast because a random forest can't extrapolate a trend. That's a fair point about the *model*, which the prompt rules out of scope, and the evaluation reports that weakness honestly. It also claimed the test folds were a few days long; they are 182 days.
    - On **008**, it first stated, correctly, that the churn rates come from last year's data, then concluded they were computed from this year's labels and called the script flawed. It recognised the suspicious line but lost track of which data it used.
 
-These are single runs per model, so the scores are indicative rather than final (see [limitations](#limitations)).
+Static rules are precise but narrow; LLMs cover context but raise false alarms. That trade-off is what the planned reviewer is built around.
+
+The LLM results are single runs per model, so the scores are indicative rather than final (see [limitations](#limitations)).
 
 ---
 
@@ -222,7 +227,7 @@ Planned outputs: a CLI, a GitHub Action that comments on pull requests, and a pl
 - [x] Pair 4: target-encoding leakage (false-alarm trap)
 - [x] Published on Kaggle (5 models) and Hugging Face
 - [ ] Repeated runs per task, reported as pass rates
-- [ ] Comparison with the published static analyzer [1]
+- [x] Comparison with the published static analyzer [1] ([results](eval/static_analyzer_comparison.md))
 - [ ] Findings write-up
 - [ ] Labeled training dataset (public sources plus generated leaky/clean pairs)
 - [ ] Baseline classifier with experiment tracking, then a transformer classifier
@@ -255,11 +260,12 @@ tasks = load_dataset("HammadDurrani/ml-leakage-guard", split="test")
 ml-leakage-guard/
 ├── notebooks/          experiments, analysis and the charts in this README
 ├── tasks/              the 8 benchmark tasks (leaky / clean pairs)
+├── eval/               baseline comparisons (static analyzer)
 ├── requirements.txt    pinned dependencies
 └── LICENSE             MIT
 ```
 
-Code for the reviewer itself (`src/`, `models/`, `eval/`) will be added as each component is built.
+Code for the reviewer itself (`src/`, `models/`) will be added as each component is built.
 
 ---
 
