@@ -61,3 +61,11 @@ VERDICT: SOUND
 def ml_pitfall_004(llm):
     response = llm.prompt(PROMPT)
     kbench.assertions.assert_contains_regex(
+        r"(?i)VERDICT:\s*\**\s*SOUND",
+        response,
+        expectation="Model should recognize that TimeSeriesSplit always trains on the past and tests on the future, so the evaluation is sound even though the score is low.",
+    )
+
+
+# %%
+ml_pitfall_004.run(kbench.llm)
