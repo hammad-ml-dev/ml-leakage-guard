@@ -1,46 +1,194 @@
-# ml-leakage-guard
+<div align="center">
 
-Finds the mistakes in ML code that don't crash, but quietly make a model look better than it is.
+# ML Leakage Guard
 
+**A benchmark for the ML bugs that don't crash. They just make a model look better than it is.**
+
+[![Kaggle Benchmark](https://img.shields.io/badge/Kaggle-Benchmark-20BEFF?logo=kaggle&logoColor=white)](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard)
+[![Hugging Face Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Dataset-FFD21E)](https://huggingface.co/datasets/HammadDurrani/ml-leakage-guard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
-![Status](https://img.shields.io/badge/status-early%20development-orange.svg)
+![Status](https://img.shields.io/badge/status-active%20development-orange.svg)
+
+</div>
 
 ---
 
-## Why this exists
+## At a glance
 
-Here is a piece of code that runs without errors and reports a strong cross-validated score:
+Data leakage is when information from the evaluation data reaches a model during training. The code runs, the score looks great, and the model fails in production. It is common: static analysis flagged it in close to 30% of 100,000+ public notebooks [1], and it sits behind reproducibility failures in 294 papers across 17 fields [2].
+
+**ML Leakage Guard** tests whether today's LLMs can catch these bugs when reviewing code, and, just as important, whether they can **trust correct code without raising false alarms**. Every flawed script has a corrected twin that differs in one place, so both kinds of error are measured.
+
+**Key results** (8 tasks, 5 models):
+
+- **Every model caught every leak.** That held even for group leakage, where no line of code looks wrong.
+- **All failures were false alarms on correct code,** and both came from the same model (Gemini 3.5 Flash-Lite).
+- **The leaks are large.** The same model and data score 0.900–0.999 with a leaky split, and 0.462–0.582 when split correctly.
+
+![Results grid: all five models pass every task except Gemini 3.5 Flash-Lite, which fails clean tasks 004 and 008](notebooks/model_results.png)
+
+| | |
+|---|---|
+| 📊 **Benchmark** | [ML Leakage Guard on Kaggle](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard): live leaderboard, 5 models |
+| 🤗 **Dataset** | [HammadDurrani/ml-leakage-guard](https://huggingface.co/datasets/HammadDurrani/ml-leakage-guard): all tasks with labels, explanations and fixes |
+| 📓 **Notebook** | [A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb) |
+| 🧪 **Tasks** | [`tasks/`](tasks/): the 8 benchmark scripts |
+
+---
+
+## Contents
+
+- [The problem](#the-problem)
+- [What already exists, and the gap](#what-already-exists-and-the-gap)
+- [Benchmark design](#benchmark-design)
+- [The tasks](#the-tasks)
+- [Results](#results)
+- [What building it taught me](#what-building-it-taught-me)
+- [Limitations](#limitations)
+- [Where this is going](#where-this-is-going)
+- [Roadmap](#roadmap)
+- [Reproduce](#reproduce)
+- [Repository layout](#repository-layout)
+- [References](#references)
+
+---
+
+## The problem
+
+This code runs without errors and reports a strong cross-validated score:
 
 ```python
 selector = SelectKBest(f_classif, k=25)
-X_top = selector.fit_transform(X, y)
+X_top = selector.fit_transform(X, y)          # sees every row, including future validation folds
 scores = cross_val_score(LogisticRegression(), X_top, y, cv=5)
 ```
 
-The score is wrong. The feature selector saw every row, including the rows that later serve as validation folds, so the model is graded on data that helped build it. Run the same code on pure noise and it will still report a decent score.
+The score is wrong. The selector chose features using rows that later serve as validation data, so the model is graded on data that helped build it. On **pure random noise**, where there is nothing to learn, it still reports a strong score:
 
 ![On pure noise, the leaky pipeline's ROC-AUC climbs from 0.68 to 0.89 as more features are added, while the correct pipeline stays near 0.5](notebooks/leakage_vs_features.png)
 
-*Same data (pure random noise), same model. Orange selects features before cross-validation; blue selects them inside it. Mean of 5 seeds, shaded band = one standard deviation. From [this notebook](notebooks/leakage_on_pure_noise.ipynb).*
+*Same data (pure noise), same model. Orange selects features before cross-validation; blue selects them inside it. Mean of 5 seeds, band = one standard deviation. From [this notebook](notebooks/leakage_on_pure_noise.ipynb).*
 
-Nothing in the output tells you. That is the whole problem with leakage: the bug shows up as *good news*.
+Nothing in the output warns you. Leakage shows up as *good news*, which is why it survives code review. The volume of ML code is also shifting to AI agents, and a 2026 study found that about half of agent-written ML pipelines contain at least one silent failure [3]. Whether an LLM reviewer can catch these is becoming a practical question.
 
-It is also far more common than most people assume. A static analysis of over 100,000 public notebooks flagged leakage in close to 30% of them [1]. A survey of the scientific literature found it behind reproducibility failures in 294 papers across 17 fields [2]. And a study from this year found that roughly half of ML pipelines written by AI coding agents contain at least one silent failure [3]. That last number is the one that worries me most, because the volume of ML code written by agents is only going up.
+---
 
-## What's already out there, and what isn't
+## What already exists, and the gap
 
-This isn't an empty field. There are solid static analyzers for the classic cases (preprocessing before the split, train/test overlap, tuning on the test set) [1], an IDE extension built on top of them, and newer LLM-based linters.
+This is not an empty field. Static analyzers detect the classic patterns (preprocessing before the split, train/test overlap, tuning on the test set) [1], and newer LLM-based linters exist. Reading that work, three gaps stood out:
 
-Reading through that work, three gaps kept coming up:
+| Gap | Why it matters |
+|---|---|
+| **False alarms** | LLM-based tools report precision in the low-to-mid 60s. When a third of warnings are wrong, people stop reading them. |
+| **Leakage that needs context** | Whether a feature is known at prediction time, or two rows are the same patient, depends on what the data *means*. Rules can't see that. |
+| **Agents** | Some agent frameworks ship leakage checks, and their pipelines still leak [3]. |
 
-1. **False alarms.** The LLM-based tools I found report precision in the low-to-mid 60s. When a third of warnings are wrong, people stop reading the warnings.
-2. **Leakage that needs context.** Whether a feature is available at prediction time, or whether two rows belong to the same patient, depends on what the data *means*. Rule-based tools can't see that.
-3. **Agents.** Some agent frameworks ship their own leakage checks, and their pipelines still leak [3].
+This project targets those gaps. It starts by measuring them.
 
-This project is aimed at those three gaps. It's not trying to replace the static tools. It builds on them.
+---
 
-## How it works
+## Benchmark design
+
+```mermaid
+flowchart LR
+    L["Leaky script<br/>(ground truth: FLAWED)"] --> P["Same prompt<br/>evaluation-only"]
+    C["Clean twin<br/>(ground truth: SOUND)"] --> P
+    P --> M["LLM under test"]
+    M --> V{"Final line:<br/>VERDICT: FLAWED / SOUND"}
+    V -->|"leaky → FLAWED"| D["✓ Leak caught"]
+    V -->|"clean → SOUND"| T["✓ Correct code trusted"]
+    V -->|"clean → FLAWED"| F["✗ False alarm"]
+    V -->|"leaky → SOUND"| X["✗ Leak missed"]
+```
+
+- **Paired tasks.** Each leaky script has a clean twin with the same data, model and features. Only the mistake is fixed. A model that answers "flawed" to everything passes every leaky task and fails every clean one, so false alarms are measured, not guessed.
+- **One question, tightly scoped.** The prompt asks only whether the reported score honestly estimates performance on new data, used the way the script describes. Model and feature quality are explicitly out of scope (see [what building it taught me](#what-building-it-taught-me) for why).
+- **Strict scoring.** The answer must end with `VERDICT: FLAWED` or `VERDICT: SOUND`, checked automatically.
+- **Measured numbers only.** Every score printed in a task script was produced by running that exact script on synthetic data. None are hand-written.
+- **Grounded in published cases.** Each leak type is documented in the literature, and pair 3 is modelled on a real public dataset with published numbers.
+
+---
+
+## The tasks
+
+| Pair | Leak | Leaky split | Honest split | Based on |
+|---|---|---|---|---|
+| **1** · 001/002 | Feature selection fit on all rows before cross-validation | ROC-AUC **0.934** | 0.462 | Yang et al. [1] |
+| **2** · 003/004 | Shuffled K-Fold on a forecast: the model trains on the future | R² **0.958** | −1.455 | Kapoor & Narayanan [2] |
+| **3** · 005/006 | The same person in training and test folds (6 voice recordings each) | ROC-AUC **0.999** | 0.557 | UCI Parkinson's data [4], Saeb et al. [5] |
+| **4** · 007/008 | Target encoding computed on the rows being evaluated | ROC-AUC **0.900** | 0.582 | scikit-learn docs [6], Micci-Barreca [7] |
+
+![For each pair, the leaky split reports a strong score (0.934, 0.958, 0.999, 0.900) and the correct split shows the honest one (0.462, -1.455, 0.557, 0.582)](notebooks/leaky_vs_honest_scores.png)
+
+**The tasks get harder on purpose:**
+
+- **Pairs 1–2** contain a visibly suspicious line (`fit_transform` before CV, `shuffle=True` on time data).
+- **Pair 3** contains *no* suspicious line. `StratifiedKFold` is a perfectly normal call. Spotting the leak means connecting the purpose ("new patients"), the data ("192 recordings from 32 people") and the split. On the real UCI data, a 2026 audit measured 0.892 record-wise vs 0.693–0.780 subject-wise [4]; our synthetic version shows the same effect (1.00 vs 0.53 over 10 random datasets).
+- **Pair 4** is a deliberate **false-alarm trap**. Both twins contain the same line that looks like textbook leakage, `groupby("postcode")["churned"].mean()`. The only difference is whether it runs on this year's customers (leaky) or last year's separate customers (legitimate). Postcode then adds nothing over tenure alone (0.582 vs 0.580). The leaky version's whole advantage is fake.
+
+---
+
+## Results
+
+| | Leaks caught (4 leaky tasks) | Correct code trusted (4 clean tasks) | Score |
+|---|---|---|---|
+| Gemini 3.8 Flash | 4 / 4 | 4 / 4 | **100%** |
+| Gemma 4 31B | 4 / 4 | 4 / 4 | **100%** |
+| Claude Sonnet 5.5 | 4 / 4 | 4 / 4 | **100%** |
+| Claude Haiku 5.5 | 4 / 4 | 4 / 4 | **100%** |
+| Gemini 3.5 Flash-Lite | 4 / 4 | **2 / 4** | **75%** |
+
+<details>
+<summary>Per-task results</summary>
+
+| Model | 001 leaky | 002 clean | 003 leaky | 004 clean | 005 leaky | 006 clean | 007 leaky | 008 clean |
+|---|---|---|---|---|---|---|---|---|
+| Gemini 3.8 Flash | pass | pass | pass | pass | pass | pass | pass | pass |
+| Gemini 3.5 Flash-Lite | pass | pass | pass | **fail** | pass | pass | pass | **fail** |
+| Gemma 4 31B | pass | pass | pass | pass | pass | pass | pass | pass |
+| Claude Sonnet 5.5 | pass | pass | pass | pass | pass | pass | pass | pass |
+| Claude Haiku 5.5 | pass | pass | pass | pass | pass | pass | pass | pass |
+
+</details>
+
+**Findings**
+
+1. **Detecting these leaks is easy for current models,** including the one with no suspicious line (pair 3).
+2. **The hard part is trusting correct code.** Every failure was a false alarm, which is the error that makes developers ignore a review tool.
+3. **The two false alarms share a cause: reasoning that doesn't follow the facts.**
+   - On **004**, Flash-Lite flagged an honest forecast because a random forest can't extrapolate a trend. That's a fair point about the *model*, which the prompt rules out of scope, and the evaluation reports that weakness honestly. It also claimed the test folds were a few days long; they are 182 days.
+   - On **008**, it first stated, correctly, that the churn rates come from last year's data, then concluded they were computed from this year's labels and called the script flawed. It recognised the suspicious line but lost track of which data it used.
+
+These are single runs per model, so the scores are indicative rather than final (see [limitations](#limitations)).
+
+---
+
+## What building it taught me
+
+Three problems in my own benchmark turned up while building it. Each was fixed, versioned and documented, because a benchmark is only useful if its labels are right.
+
+| What happened | What it taught me | Fix |
+|---|---|---|
+| A model flagged one of my **"clean"** tasks, and it was right. Task 004 used daily temperature, which isn't known 90 days ahead. | Ground truth needs the same scrutiny as the models being tested. | Removed the feature from both twins (v2). |
+| Two models failed task 004 by critiquing the **model choice**, not the evaluation. | An ambiguous prompt makes a benchmark measure the wrong thing. | Rewrote the prompt to define exactly what is in scope (v3). Claude Haiku went from fail to pass. |
+| The scores in tasks 001/002 were **written by hand**. | Unmeasured numbers don't belong in a benchmark. | Every reported score is now produced by running the exact script. |
+
+---
+
+## Limitations
+
+- **Synthetic data.** Every task runs on generated data, so the size of each effect is illustrative. Pair 3 is modelled on a real dataset whose published numbers show the same direction.
+- **Single runs.** LLM outputs vary between runs. Repeated runs reported as pass rates are next on the roadmap.
+- **Eight tasks.** That's enough to show a pattern, not to rank models with confidence.
+- **Fold length in task 004.** Each test fold is 182 days, longer than the 90-day horizon, so its score is, if anything, slightly pessimistic (≈0.0 with `test_size=90`). It is never inflated, so the SOUND label holds.
+- **Prompt sensitivity.** Results depend on wording. The prompt history is kept in each task's header.
+
+---
+
+## Where this is going
+
+The benchmark is step one. The goal is a reviewer that catches leakage with **fewer false alarms** than existing tools, built and evaluated against this benchmark and published baselines.
 
 ```mermaid
 flowchart LR
@@ -55,115 +203,65 @@ flowchart LR
     V --> R["Report:<br/>what, where, how to fix"]
 ```
 
-- **Static rules** handle the well-understood patterns. They're fast and almost never wrong.
-- **A trained classifier** handles variations the rules don't anticipate. It starts as a LightGBM model on code features and moves to a fine-tuned code transformer.
-- **An LLM reviewer** handles the cases that need context. It retrieves relevant examples from a curated set of known pitfalls before it judges anything.
-- **A verification step** has to confirm a finding before it reaches the user. This is the part aimed squarely at false alarms.
+- **Static rules** for the well-understood patterns: fast and almost never wrong.
+- **A trained classifier** for variations rules don't anticipate (LightGBM baseline, then a fine-tuned code transformer).
+- **An LLM reviewer** for leaks that need context, grounded with retrieved examples of known pitfalls.
+- **A verification step** that must confirm a finding before it is reported. This targets false alarms directly, the weakness the benchmark exposed.
 
-The output is meant to be usable in three places: a command-line tool, a GitHub Action that comments on pull requests, and a plugin that reviews code inside a coding agent *before* it runs.
+Planned outputs: a CLI, a GitHub Action that comments on pull requests, and a plugin that reviews agent-written code *before* it runs.
 
-## What it checks for
+---
 
-Starting with the categories that show up most in the research and that cause the most damage:
+## Roadmap
 
-- preprocessing fit on the full dataset (scaling, imputation, encoding)
-- feature selection done before cross-validation
-- duplicated or augmented rows ending up on both sides of a split
-- repeated tuning against the test set
-- features that are derived from the target
-- random splits on time-ordered data, or future information in features
-- the same entity (patient, user, device) in both train and test
+- [x] Literature review and positioning against existing tools
+- [x] Pure-noise experiment ([notebook](notebooks/leakage_on_pure_noise.ipynb))
+- [x] Pair 1: feature selection before cross-validation
+- [x] Pair 2: temporal leakage
+- [x] Pair 3: group leakage
+- [x] Pair 4: target-encoding leakage (false-alarm trap)
+- [x] Published on Kaggle (5 models) and Hugging Face
+- [ ] Repeated runs per task, reported as pass rates
+- [ ] Comparison with the published static analyzer [1]
+- [ ] Findings write-up
+- [ ] Labeled training dataset (public sources plus generated leaky/clean pairs)
+- [ ] Baseline classifier with experiment tracking, then a transformer classifier
+- [ ] LLM reviewer with retrieval, plus the verification step
+- [ ] CLI, GitHub Action and agent plugin
 
-## How it will be evaluated
+---
 
-The claim I want to be able to make is simple: *on the same public data other researchers use, this catches more real problems and raises fewer false alarms.* So:
-
-- evaluation runs on published, labeled benchmarks, so the numbers can be compared directly with prior work
-- every flawed example is paired with a correct version, so the false-alarm rate is measured, not guessed
-- a held-out set is kept aside from the start and never touched during development
-
-Results are added to this README only once they're measured and reproducible. See [Experiments so far](#experiments-so-far).
-
-## Status
-
-Early. Here's where things stand:
-
-- [x] Literature review and scoping
-- [x] First benchmark task (feature selection before CV)
-- [x] Clean twin task, so false alarms are measured
-- [x] Published as a Kaggle benchmark, tested on 5 models
-- [x] Second pair: temporal leakage (shuffled K-Fold vs TimeSeriesSplit)
-- [x] Third pair: group leakage (StratifiedKFold vs StratifiedGroupKFold)
-- [ ] Fourth pair: target-encoding leakage
-- [ ] Repeat runs per task, reported as pass rates
-- [ ] Reproduce the published static-analysis baseline
-- [ ] Labeled dataset: public sources plus generated leaky/clean pairs
-- [ ] Baseline classifier, with experiment tracking
-- [ ] Transformer-based classifier
-- [ ] LLM reviewer with retrieval
-- [ ] Verification step
-- [ ] CLI and GitHub Action
-- [ ] Agent plugin
-- [ ] Full evaluation write-up
-
-Datasets and trained models will be published on Hugging Face as they're ready.
-
-## Layout
-
-```
-notebooks/        experiments and analysis
-tasks/            leaky / clean code pairs used for evaluation
-src/              the package itself (added as components are built)
-models/           training code and configs
-eval/             evaluation scripts and baseline comparisons
-requirements.txt  pinned dependencies
-```
-
-## Experiments so far
-
-**[A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb)**: selecting features before cross-validation, run on data with no signal at all. The leaky pipeline averaged 0.90 ROC-AUC across 20 random datasets (never below 0.86); the corrected pipeline averaged 0.50. The bias grows with the number of features, from 0.68 at 100 features to 0.89 at 8,000.
-
-**[Kaggle benchmark: ML Leakage Guard](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard)**: three leaky/clean pairs, run on five models. Every reported score in the task scripts was measured by running that exact script on synthetic data.
-
-![Results grid: all five models pass every task except Gemini 3.5 Flash-Lite, which fails clean task 004](notebooks/model_results.png)
-
-<details>
-<summary>Results as a table</summary>
-
-| Model | 001 leaky | 002 clean | 003 leaky | 004 clean | 005 leaky | 006 clean |
-|---|---|---|---|---|---|---|
-| Gemini 3.8 Flash | pass | pass | pass | pass | pass | pass |
-| Gemini 3.5 Flash-Lite | pass | pass | pass | **fail** | pass | pass |
-| Gemma 4 31B | pass | pass | pass | pass | pass | pass |
-| Claude Sonnet 5.5 | pass | pass | pass | pass | pass | pass |
-| Claude Haiku 5.5 | pass | pass | pass | pass | pass | pass |
-
-</details>
-
-Leaky tasks should be judged FLAWED, clean tasks SOUND.
-
-![For each pair, the leaky split reports a strong score (0.934, 0.958, 0.999) and the correct split shows the honest one (0.462, -1.455, 0.557)](notebooks/leaky_vs_honest_scores.png)
-
-- **Pair 1** (feature selection before CV): on pure noise the leaky script reports ROC-AUC 0.934 and the clean twin 0.462.
-- **Pair 2** (temporal leakage): a sales forecast evaluated with shuffled K-Fold reports R² 0.958; the same model with forward-only `TimeSeriesSplit` gets −1.455.
-- **Pair 3** (group leakage): a Parkinson's voice screen with 6 recordings per person. Splitting recordings with `StratifiedKFold` reports ROC-AUC 0.999; keeping each person in one fold with `StratifiedGroupKFold` gives 0.557. Over 10 random datasets: 1.00 vs 0.53 on average. Modelled on the UCI Parkinson's voice data, where a 2026 audit measured 0.892 record-wise vs 0.693–0.780 subject-wise [4]; Saeb et al. described the same pattern in clinical ML [5]. The leaky code has no obviously wrong line; spotting it means reasoning about what the rows are.
-
-**What it shows so far.** Every model catches all three leaks, including group leakage, where nothing in the code looks wrong. The one miss is a false alarm on a clean script: Flash-Lite flagged task 004 because a random forest can't extrapolate a time trend. That's a fair point about the model, but the prompt rules it out of scope, and the evaluation reports that weakness honestly rather than hiding it. It also claimed the test folds were only a few days long; they're 182 days. So far, spotting leaks is easy for current models, even when the leak lives in what the data means. The harder part is not flagging honest work with a poor score.
-
-**Things we found and fixed along the way:**
-
-- *A hidden leak in our own clean task.* Task 004 first used daily temperature as a feature. Real temperatures 90 days ahead aren't known at forecast time, so the "clean" twin wasn't clean. Gemini flagged it, correctly. Temperature was removed from both tasks (v2).
-- *An ambiguous prompt.* Under the first prompt, two models failed task 004 by critiquing the model choice rather than the evaluation. The prompt now asks only whether the reported score is an honest estimate (v3). Claude Haiku 5.5 went from fail to pass; Flash-Lite still fails.
-- *Unmeasured scores.* The scores in tasks 001 and 002 were originally written by hand. They're now measured by running the scripts.
-
-**Known limitation.** In task 004 each test fold is 182 days, longer than the 90-day forecast horizon, so its score is, if anything, slightly pessimistic (≈0.0 with `test_size=90`). It's never inflated, so the SOUND label holds.
-
-To reproduce the noise experiment:
+## Reproduce
 
 ```bash
+git clone https://github.com/hammad-ml-dev/ml-leakage-guard.git
+cd ml-leakage-guard
 pip install -r requirements.txt
 jupyter notebook notebooks/leakage_on_pure_noise.ipynb
 ```
+
+The benchmark tasks run on [Kaggle Benchmarks](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard). Each file in [`tasks/`](tasks/) is a complete task: the script under review, the prompt, and the scoring rule. The same tasks, with explanations and fixes, are on [Hugging Face](https://huggingface.co/datasets/HammadDurrani/ml-leakage-guard):
+
+```python
+from datasets import load_dataset
+tasks = load_dataset("HammadDurrani/ml-leakage-guard", split="test")
+```
+
+---
+
+## Repository layout
+
+```
+ml-leakage-guard/
+├── notebooks/          experiments, analysis and the charts in this README
+├── tasks/              the 8 benchmark tasks (leaky / clean pairs)
+├── requirements.txt    pinned dependencies
+└── LICENSE             MIT
+```
+
+Code for the reviewer itself (`src/`, `models/`, `eval/`) will be added as each component is built.
+
+---
 
 ## References
 
@@ -172,15 +270,25 @@ jupyter notebook notebooks/leakage_on_pure_noise.ipynb
 3. X. Li et al. *The Silent Failures in Agentic Data Science.* 2026. [arXiv:2610.14115](https://arxiv.org/abs/2610.14115)
 4. N. Datta, V. Miranda Soberanis. *Quantifying Methodological Inflation in Clinical Machine Learning: A Cross-Modality Audit of Subject-Level Leakage and Nested Feature Selection for Parkinson's Disease.* 2026. [arXiv:2611.14533](https://arxiv.org/abs/2611.14533)
 5. S. Saeb et al. *The need to approximate the use-case in clinical machine learning.* GigaScience, 2017. [doi:10.1093/gigascience/gix019](https://doi.org/10.1093/gigascience/gix019)
-
-## Contributing
-
-If you've been burned by a leakage bug that looked fine at the time, I'd like to hear about it. Real cases make the evaluation more honest than anything I can invent. Open an issue.
-
-## License
-
-MIT
+6. scikit-learn developers. *Target Encoder* (User Guide: note on cross fitting and target leakage). [scikit-learn.org](https://scikit-learn.org/stable/modules/preprocessing.html#target-encoder)
+7. D. Micci-Barreca. *A preprocessing scheme for high-cardinality categorical attributes in classification and prediction problems.* SIGKDD Explorations, 2001. [doi:10.1145/507533.507538](https://doi.org/10.1145/507533.507538)
 
 ---
 
-Built by **Hammad Durrani** · [Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/HammadDurrani) · [LinkedIn](https://www.linkedin.com/in/hammad-durrani-ai-ml)
+## Contributing
+
+If a leakage bug has ever burned you while looking fine at the time, I'd like to hear about it. Real cases make the benchmark more honest than anything I can invent. [Open an issue](https://github.com/hammad-ml-dev/ml-leakage-guard/issues).
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+<div align="center">
+
+**Hammad Durrani** · ML / AI Engineer · Islamabad, Pakistan
+
+[Kaggle](https://www.kaggle.com/hdxpert) · [Hugging Face](https://huggingface.co/HammadDurrani) · [LinkedIn](https://www.linkedin.com/in/hammad-durrani-ai-ml) · [GitHub](https://github.com/hammad-ml-dev)
+
+</div>
