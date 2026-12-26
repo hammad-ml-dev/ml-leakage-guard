@@ -33,6 +33,7 @@ Data leakage is when information from the evaluation data reaches a model during
 |---|---|
 | 📊 **Benchmark** | [ML Leakage Guard on Kaggle](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard): live leaderboard, 5 models |
 | 🤗 **Dataset** | [HammadDurrani/ml-leakage-guard](https://huggingface.co/datasets/HammadDurrani/ml-leakage-guard): all tasks with labels, explanations and fixes |
+| 📝 **Write-up** | [Five LLMs Caught Every Leak. One Couldn't Trust Correct Code.](https://www.kaggle.com/code/hdxpert/five-llms-caught-every-leak-one-couldn-t-trust-co): findings notebook that regenerates every dataset and reruns every task ([copy here](notebooks/leakage_guard_findings.ipynb)) |
 | 📓 **Notebook** | [A model that scores 0.93 on pure noise](notebooks/leakage_on_pure_noise.ipynb) |
 | 🧪 **Tasks** | [`tasks/`](tasks/): the 8 benchmark scripts |
 | ⚖️ **Baseline** | [Static analyzer comparison](eval/static_analyzer_comparison.md): the published tool on the same tasks |
@@ -188,6 +189,7 @@ Three problems in my own benchmark turned up while building it. Each was fixed, 
 - **Eight tasks.** That's enough to show a pattern, not to rank models with confidence.
 - **Fold length in task 004.** Each test fold is 182 days, longer than the 90-day horizon, so its score is, if anything, slightly pessimistic (≈0.0 with `test_size=90`). It is never inflated, so the SOUND label holds.
 - **Prompt sensitivity.** Results depend on wording. The prompt history is kept in each task's header.
+- **Library versions.** Pairs 2 and 3 use random forests, whose exact scores shift slightly between scikit-learn versions. Reported scores were measured with scikit-learn 1.9.1 (pinned in `requirements.txt`). On other versions, pair 3's honest score can come out around 0.54 instead of 0.557; the conclusions don't change.
 
 ---
 
@@ -228,7 +230,7 @@ Planned outputs: a CLI, a GitHub Action that comments on pull requests, and a pl
 - [x] Published on Kaggle (5 models) and Hugging Face
 - [ ] Repeated runs per task, reported as pass rates
 - [x] Comparison with the published static analyzer [1] ([results](eval/static_analyzer_comparison.md))
-- [ ] Findings write-up
+- [x] Findings write-up ([Kaggle notebook](https://www.kaggle.com/code/hdxpert/five-llms-caught-every-leak-one-couldn-t-trust-co))
 - [ ] Labeled training dataset (public sources plus generated leaky/clean pairs)
 - [ ] Baseline classifier with experiment tracking, then a transformer classifier
 - [ ] LLM reviewer with retrieval, plus the verification step
@@ -242,7 +244,8 @@ Planned outputs: a CLI, a GitHub Action that comments on pull requests, and a pl
 git clone https://github.com/hammad-ml-dev/ml-leakage-guard.git
 cd ml-leakage-guard
 pip install -r requirements.txt
-jupyter notebook notebooks/leakage_on_pure_noise.ipynb
+jupyter notebook notebooks/leakage_on_pure_noise.ipynb      # the pure-noise experiment
+jupyter notebook notebooks/leakage_guard_findings.ipynb     # rebuilds every dataset and reruns all 8 tasks
 ```
 
 The benchmark tasks run on [Kaggle Benchmarks](https://www.kaggle.com/benchmarks/hdxpert/ml-leakage-guard). Each file in [`tasks/`](tasks/) is a complete task: the script under review, the prompt, and the scoring rule. The same tasks, with explanations and fixes, are on [Hugging Face](https://huggingface.co/datasets/HammadDurrani/ml-leakage-guard):
