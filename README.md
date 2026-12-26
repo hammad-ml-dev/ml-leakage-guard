@@ -228,13 +228,10 @@ Planned outputs: a CLI, a GitHub Action that comments on pull requests, and a pl
 - [x] Pair 3: group leakage
 - [x] Pair 4: target-encoding leakage (false-alarm trap)
 - [x] Published on Kaggle (5 models) and Hugging Face
-- [ ] Repeated runs per task, reported as pass rates
 - [x] Comparison with the published static analyzer [1] ([results](eval/static_analyzer_comparison.md))
 - [x] Findings write-up ([Kaggle notebook](https://www.kaggle.com/code/hdxpert/five-llms-caught-every-leak-one-couldn-t-trust-co))
-- [ ] Labeled training dataset (public sources plus generated leaky/clean pairs)
-- [ ] Baseline classifier with experiment tracking, then a transformer classifier
-- [ ] LLM reviewer with retrieval, plus the verification step
-- [ ] CLI, GitHub Action and agent plugin
+
+**Next:** repeated runs per task, so results are reported as pass rates rather than single runs.
 
 ---
 
